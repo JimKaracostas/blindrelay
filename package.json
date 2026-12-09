@@ -1,0 +1,13 @@
+{
+  "name": "anon-chat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Zero-storage end-to-end encrypted anonymous text chat",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}

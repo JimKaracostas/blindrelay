@@ -1,0 +1,1321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="dark">
+  <title>blindrelay — ephemeral E2EE stranger chat</title>
+  <style>
+    :root {
+      /* Tinted warm-graphite neutral ramp (no neon, no purple, no gradients) */
+      --bg: #121210;
+      --frame: #181715;
+      --surface: #21201d;
+      --surface-raised: #282622;
+      --line: #2d2b27;
+      --line-strong: #47433c;
+
+      /* Three strict text roles */
+      --text: #ece8df;
+      --text-sec: #a6a094;
+      --text-muted: #706a5f;
+
+      /* Tactile bone-keycap primary control */
+      --key-primary-bg: #ebe5d8;
+      --key-primary-hover: #f3efe5;
+      --key-primary-ink: #151412;
+      --key-primary-ledge: #7a7366;
+
+      /* Tactile graphite secondary control */
+      --key-sec-bg: #23221e;
+      --key-sec-hover: #2b2924;
+      --key-sec-ink: #e7e2d8;
+      --key-sec-ledge: #4d4840;
+
+      /* Tactile muted-terracotta end control */
+      --key-end-bg: #291d1b;
+      --key-end-hover: #332320;
+      --key-end-ink: #ecc8c2;
+      --key-end-ledge: #6e423b;
+
+      /* Outgoing message surface */
+      --msg-me-bg: #2a2823;
+      --msg-me-border: #4a463d;
+      --msg-them-bg: #1d1c19;
+      --msg-them-border: #2f2d28;
+
+      /* Single quiet functional accent for verified E2EE state */
+      --ok: #68bf8b;
+      --ok-dim: rgba(104, 191, 139, 0.12);
+      --warn: #d6a456;
+      --err: #d47164;
+
+      --sans: "Segoe UI Variable Text", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      --mono: "Cascadia Mono", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --ease: cubic-bezier(0.2, 0, 0, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 16px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    body {
+      display: flex;
+      justify-content: center;
+      align-items: stretch;
+      min-height: 100dvh;
+      padding: 16px;
+    }
+
+    /* Main instrument chassis */
+    .shell {
+      width: 100%;
+      max-width: 820px;
+      height: calc(100dvh - 32px);
+      display: flex;
+      flex-direction: column;
+      background: var(--frame);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+
+    /* Header bar */
+    .header {
+      flex: 0 0 auto;
+      border-bottom: 1px solid var(--line);
+      background: var(--frame);
+      padding: 12px 16px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.9375rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      color: var(--text);
+      user-select: none;
+    }
+
+    .brand-mark {
+      width: 18px;
+      height: 18px;
+      color: var(--text-sec);
+      flex: 0 0 auto;
+    }
+
+    .divider-dot {
+      width: 3px;
+      height: 3px;
+      border-radius: 50%;
+      background: var(--line-strong);
+      flex: 0 0 auto;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.8125rem;
+      font-weight: 500;
+      color: var(--text-sec);
+      min-width: 0;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      flex: 0 0 auto;
+      transition: background-color 0.16s var(--ease);
+    }
+
+    .status[data-state="waiting"] .status-dot,
+    .status[data-state="handshaking"] .status-dot {
+      background: var(--warn);
+    }
+
+    .status[data-state="connected"] {
+      color: var(--text);
+    }
+
+    .status[data-state="connected"] .status-dot {
+      background: var(--ok);
+    }
+
+    .status[data-state="peer-ended"] .status-dot {
+      background: var(--err);
+    }
+
+    /* Header Safety Code (SAS) readout module */
+    .sas-bar {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .sas-box {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      transition: border-color 0.16s var(--ease), color 0.16s var(--ease);
+    }
+
+    .sas-box.is-active {
+      border-color: rgba(104, 191, 139, 0.36);
+      background: var(--ok-dim);
+      color: var(--text-sec);
+    }
+
+    .sas-label {
+      font-weight: 500;
+      white-space: nowrap;
+    }
+
+    .sas-code {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.03em;
+      color: var(--text-muted);
+      user-select: all;
+    }
+
+    .sas-box.is-active .sas-code {
+      color: var(--ok);
+    }
+
+    /* Tactile 3D button system */
+    .tactile-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      height: 40px;
+      padding: 0 16px;
+      border-radius: 9px;
+      border: 1.5px solid var(--btn-ledge, var(--key-sec-ledge));
+      background: var(--btn-bg, var(--key-sec-bg));
+      color: var(--btn-ink, var(--key-sec-ink));
+      font-family: var(--sans);
+      font-size: 0.875rem;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      cursor: pointer;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+      box-shadow: 2px 2px 0 var(--btn-ledge, var(--key-sec-ledge));
+      transform: translate(0, 0);
+      transition:
+        transform 0.1s var(--ease),
+        box-shadow 0.1s var(--ease),
+        background-color 0.12s var(--ease),
+        border-color 0.12s var(--ease),
+        opacity 0.12s var(--ease);
+    }
+
+    .tactile-btn:hover:not(:disabled) {
+      background: var(--btn-hover, var(--key-sec-hover));
+      transform: translate(1px, 1px);
+      box-shadow: 1px 1px 0 var(--btn-ledge, var(--key-sec-ledge));
+    }
+
+    .tactile-btn:active:not(:disabled),
+    .tactile-btn.is-pressed:not(:disabled) {
+      transform: translate(2px, 2px);
+      box-shadow: 0 0 0 var(--btn-ledge, var(--key-sec-ledge));
+    }
+
+    .tactile-btn:focus-visible {
+      outline: 2px solid var(--text);
+      outline-offset: 3px;
+    }
+
+    .tactile-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+      transform: translate(0, 0);
+      box-shadow: none;
+    }
+
+    .tactile-btn--primary {
+      --btn-bg: var(--key-primary-bg);
+      --btn-hover: var(--key-primary-hover);
+      --btn-ink: var(--key-primary-ink);
+      --btn-ledge: var(--key-primary-ledge);
+    }
+
+    .tactile-btn--hero {
+      height: 44px;
+      padding: 0 22px;
+      border-width: 1.5px;
+      border-radius: 10px;
+      font-size: 0.9375rem;
+      box-shadow: 3px 3px 0 var(--btn-ledge, var(--key-primary-ledge));
+    }
+
+    .tactile-btn--hero:hover:not(:disabled) {
+      transform: translate(1px, 1px);
+      box-shadow: 2px 2px 0 var(--btn-ledge, var(--key-primary-ledge));
+    }
+
+    .tactile-btn--hero:active:not(:disabled),
+    .tactile-btn--hero.is-pressed:not(:disabled) {
+      transform: translate(3px, 3px);
+      box-shadow: 0 0 0 var(--btn-ledge, var(--key-primary-ledge));
+    }
+
+    .tactile-btn--end {
+      --btn-bg: var(--key-end-bg);
+      --btn-hover: var(--key-end-hover);
+      --btn-ink: var(--key-end-ink);
+      --btn-ledge: var(--key-end-ledge);
+    }
+
+    .tactile-btn--sm {
+      height: 32px;
+      padding: 0 10px;
+      border-radius: 8px;
+      font-size: 0.75rem;
+      font-weight: 500;
+    }
+
+    /* Keycap shortcut tag inside buttons on desktop */
+    .kbd {
+      display: none;
+      align-items: center;
+      justify-content: center;
+      height: 18px;
+      padding: 0 5px;
+      border-radius: 4px;
+      border: 1px solid currentColor;
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      font-weight: 500;
+      opacity: 0.6;
+    }
+
+    @media (hover: hover) and (pointer: fine) and (min-width: 640px) {
+      .kbd {
+        display: inline-flex;
+      }
+    }
+
+    /* Out-of-band verification popover */
+    .sas-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      z-index: 20;
+      width: min(320px, calc(100vw - 40px));
+      padding: 12px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--line-strong);
+      background: var(--surface);
+      color: var(--text-sec);
+      font-size: 0.8125rem;
+      line-height: 1.5;
+    }
+
+    .sas-popover[hidden] {
+      display: none;
+    }
+
+    .sas-popover strong {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    /* Main conversation stage */
+    .stage {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 20px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      scroll-behavior: smooth;
+    }
+
+    /* Initial quiet landing brief inside the stage */
+    .brief {
+      margin: auto;
+      width: 100%;
+      max-width: 460px;
+      padding: 24px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .brief[hidden] {
+      display: none;
+    }
+
+    .brief-title {
+      margin: 0;
+      font-size: 1.25rem;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.015em;
+      color: var(--text);
+    }
+
+    .brief-copy {
+      margin: 0;
+      font-size: 0.875rem;
+      color: var(--text-sec);
+      line-height: 1.55;
+    }
+
+    .spec-list {
+      margin: 0;
+      padding: 12px 0 0;
+      list-style: none;
+      border-top: 1px solid var(--line);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      font-size: 0.8125rem;
+      color: var(--text-sec);
+    }
+
+    .spec-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .spec-key {
+      color: var(--text-muted);
+    }
+
+    .spec-val {
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--text);
+      text-align: right;
+    }
+
+    .brief-actions {
+      padding-top: 4px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    /* Chat messages */
+    .msg {
+      max-width: 78%;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.9375rem;
+      line-height: 1.48;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    .msg--me {
+      align-self: flex-end;
+      background: var(--msg-me-bg);
+      border: 1px solid var(--msg-me-border);
+      border-bottom-right-radius: 4px;
+      color: var(--text);
+    }
+
+    .msg--them {
+      align-self: flex-start;
+      background: var(--msg-them-bg);
+      border: 1px solid var(--msg-them-border);
+      border-bottom-left-radius: 4px;
+      color: var(--text);
+    }
+
+    .msg-meta {
+      display: block;
+      margin-bottom: 2px;
+      font-family: var(--mono);
+      font-size: 0.6875rem;
+      color: var(--text-muted);
+      user-select: none;
+    }
+
+    /* System & SAS start notices */
+    .notice {
+      align-self: center;
+      width: 100%;
+      max-width: 520px;
+      margin: 4px 0;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.8125rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .notice--error {
+      border: 1px solid rgba(212, 113, 100, 0.35);
+      background: rgba(212, 113, 100, 0.08);
+      color: var(--err);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+    }
+
+    .notice--sas {
+      border: 1px solid var(--line);
+      background: var(--bg);
+      text-align: left;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .notice-sas-top {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .notice-sas-title {
+      font-weight: 600;
+      color: var(--text);
+      font-size: 0.8125rem;
+    }
+
+    .notice-sas-value {
+      font-family: var(--mono);
+      font-size: 0.8125rem;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.03em;
+      color: var(--ok);
+      padding: 2px 8px;
+      border-radius: 5px;
+      background: var(--ok-dim);
+      border: 1px solid rgba(104, 191, 139, 0.3);
+      user-select: all;
+    }
+
+    .notice-sas-value.is-cleared {
+      color: var(--text-muted);
+      background: transparent;
+      border-color: var(--line);
+      user-select: none;
+    }
+
+    .notice-sas-hint {
+      margin: 0;
+      font-size: 0.75rem;
+      line-height: 1.45;
+      color: var(--text-sec);
+    }
+
+    /* Footer / Composer */
+    .composer {
+      flex: 0 0 auto;
+      border-top: 1px solid var(--line);
+      background: var(--frame);
+      padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .composer-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex: 0 0 auto;
+    }
+
+    .composer-form {
+      flex: 1 1 auto;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 0;
+    }
+
+    .composer-input {
+      flex: 1 1 auto;
+      min-width: 0;
+      height: 40px;
+      padding: 0 12px;
+      border-radius: 9px;
+      border: 1.5px solid var(--line-strong);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      font-size: 0.9375rem;
+      outline: none;
+      transition: border-color 0.12s var(--ease), opacity 0.12s var(--ease);
+    }
+
+    .composer-input::placeholder {
+      color: var(--text-muted);
+    }
+
+    .composer-input:focus:not(:disabled) {
+      border-color: var(--text-sec);
+    }
+
+    .composer-input:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Responsive mobile layout: full-bleed viewport, stacked controls if tight */
+    @media (max-width: 640px) {
+      body {
+        padding: 0;
+      }
+
+      .shell {
+        height: 100dvh;
+        border: 0;
+        border-radius: 0;
+      }
+
+      .header {
+        padding: 10px 12px;
+        gap: 8px;
+      }
+
+      .sas-bar {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .sas-box {
+        flex: 1 1 auto;
+        justify-content: space-between;
+      }
+
+      .stage {
+        padding: 16px 12px;
+      }
+
+      .msg {
+        max-width: 86%;
+      }
+
+      .composer {
+        flex-wrap: wrap;
+        padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+      }
+
+      .composer-form {
+        order: 1;
+        flex: 1 1 100%;
+      }
+
+      .composer-actions {
+        order: 2;
+        width: 100%;
+      }
+
+      .composer-actions .tactile-btn {
+        flex: 1 1 0;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .tactile-btn,
+      .status-dot,
+      .sas-box,
+      .composer-input {
+        transition: none;
+      }
+      .stage {
+        scroll-behavior: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="header">
+      <div class="brand-group">
+        <div class="brand">
+          <svg class="brand-mark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="11" width="18" height="10" rx="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+          <span>blindrelay</span>
+        </div>
+        <span class="divider-dot" aria-hidden="true"></span>
+        <div class="status" id="statusWrap" data-state="disconnected" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="statusText">Disconnected</span>
+        </div>
+      </div>
+
+      <div class="sas-bar">
+        <div class="sas-box" id="sasBox" title="Compare this 64-bit safety code with your peer outside this chat to rule out active interception">
+          <span class="sas-label">Safety code</span>
+          <span class="sas-code" id="sasHeaderCode">----</span>
+        </div>
+        <button type="button" class="tactile-btn tactile-btn--sm" id="verifyInfoBtn" aria-expanded="false" aria-controls="sasPopover">
+          Verify
+        </button>
+        <div class="sas-popover" id="sasPopover" role="region" aria-label="Safety code verification note" hidden>
+          <strong>Out-of-band MITM check</strong>
+          Derived from your ephemeral ECDH shared secret and both public keys. If you and your peer know each other or move to another channel, compare this code outside this chat—never paste it inside the chat—to verify the relay did not substitute keys.
+        </div>
+      </div>
+    </header>
+
+    <main class="stage" id="stage" aria-live="polite" aria-relevant="additions">
+      <section class="brief" id="briefCard">
+        <h1 class="brief-title">One-to-one encrypted text relay</h1>
+        <p class="brief-copy">
+          Pairs you at random with another open browser tab. Keys are generated fresh in RAM per match, messages are encrypted locally before hitting the socket, and closing or refreshing wipes everything.
+        </p>
+        <ul class="spec-list">
+          <li class="spec-row">
+            <span class="spec-key">Key agreement</span>
+            <span class="spec-val">ECDH P-256 (ephemeral)</span>
+          </li>
+          <li class="spec-row">
+            <span class="spec-key">Transport cipher</span>
+            <span class="spec-val">AES-256-GCM / 96-bit IV</span>
+          </li>
+          <li class="spec-row">
+            <span class="spec-key">Persistence</span>
+            <span class="spec-val">RAM only, zero disk or storage</span>
+          </li>
+        </ul>
+        <div class="brief-actions">
+          <button type="button" class="tactile-btn tactile-btn--primary tactile-btn--hero" id="heroFindBtn">
+            Find Stranger
+          </button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="composer">
+      <div class="composer-actions">
+        <button type="button" class="tactile-btn tactile-btn--primary" id="findBtn">
+          <span>Find Stranger</span>
+        </button>
+        <button type="button" class="tactile-btn tactile-btn--end" id="endBtn" disabled>
+          <span>End</span>
+          <kbd class="kbd">Esc</kbd>
+        </button>
+      </div>
+
+      <form class="composer-form" id="chatForm" autocomplete="off">
+        <input
+          type="text"
+          class="composer-input"
+          id="msgInput"
+          maxlength="2000"
+          placeholder="Complete key exchange to message"
+          aria-label="Encrypted message"
+          autocomplete="off"
+          autocorrect="off"
+          spellcheck="true"
+          disabled
+        >
+        <button type="submit" class="tactile-btn tactile-btn--primary" id="sendBtn" disabled>
+          <span>Send</span>
+          <kbd class="kbd">Enter</kbd>
+        </button>
+      </form>
+    </footer>
+  </div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const STATES = Object.freeze({
+        DISCONNECTED: { key: "disconnected", text: "Disconnected" },
+        WAITING: { key: "waiting", text: "Waiting for a stranger..." },
+        HANDSHAKING: { key: "handshaking", text: "Exchanging keys..." },
+        CONNECTED: { key: "connected", text: "Connected (E2EE)" },
+        PEER_ENDED: { key: "peer-ended", text: "Stranger disconnected" }
+      });
+
+      const statusWrap = document.getElementById("statusWrap");
+      const statusText = document.getElementById("statusText");
+      const sasBox = document.getElementById("sasBox");
+      const sasHeaderCode = document.getElementById("sasHeaderCode");
+      const verifyInfoBtn = document.getElementById("verifyInfoBtn");
+      const sasPopover = document.getElementById("sasPopover");
+      const stage = document.getElementById("stage");
+      const briefCard = document.getElementById("briefCard");
+      const heroFindBtn = document.getElementById("heroFindBtn");
+      const findBtn = document.getElementById("findBtn");
+      const endBtn = document.getElementById("endBtn");
+      const chatForm = document.getElementById("chatForm");
+      const msgInput = document.getElementById("msgInput");
+      const sendBtn = document.getElementById("sendBtn");
+
+      const encoder = new TextEncoder();
+      const decoder = new TextDecoder("utf-8", { fatal: true });
+
+      /** @type {WebSocket | null} */
+      let socket = null;
+      /** @type {Promise<WebSocket> | null} */
+      let socketReadyPromise = null;
+
+      // Strictly RAM-only ephemeral cryptographic state
+      /** @type {CryptoKeyPair | null} */
+      let myKeyPair = null;
+      /** @type {CryptoKey | null} */
+      let sharedAesKey = null;
+      /** @type {HTMLElement | null} */
+      let activeSasNoticeValue = null;
+
+      let sessionToken = 0;
+      let peerKeyAccepted = false;
+      let currentState = STATES.DISCONNECTED;
+
+      function flashButtonPress(btn) {
+        if (!btn || btn.disabled) return;
+        btn.classList.add("is-pressed");
+        window.setTimeout(() => {
+          btn.classList.remove("is-pressed");
+        }, 110);
+      }
+
+      function setConnectionState(stateObj) {
+        currentState = stateObj;
+        statusWrap.dataset.state = stateObj.key;
+        statusText.textContent = stateObj.text;
+
+        const isReadyToChat = stateObj === STATES.CONNECTED && sharedAesKey !== null;
+        msgInput.disabled = !isReadyToChat;
+        sendBtn.disabled = !isReadyToChat;
+        msgInput.placeholder = isReadyToChat
+          ? "Write an encrypted message..."
+          : "Complete key exchange to message";
+
+        const canEnd =
+          stateObj === STATES.WAITING ||
+          stateObj === STATES.HANDSHAKING ||
+          stateObj === STATES.CONNECTED;
+        endBtn.disabled = !canEnd;
+
+        if (isReadyToChat) {
+          msgInput.focus();
+        }
+      }
+
+      function wipeKeysAndSas() {
+        sessionToken += 1;
+        myKeyPair = null;
+        sharedAesKey = null;
+        peerKeyAccepted = false;
+
+        sasBox.classList.remove("is-active");
+        sasHeaderCode.textContent = "----";
+
+        if (activeSasNoticeValue) {
+          activeSasNoticeValue.textContent = "Cleared";
+          activeSasNoticeValue.classList.add("is-cleared");
+          activeSasNoticeValue = null;
+        }
+      }
+
+      function clearChatLog() {
+        while (stage.firstChild) {
+          stage.removeChild(stage.firstChild);
+        }
+        briefCard.hidden = true;
+        stage.appendChild(briefCard);
+      }
+
+      function scrollToBottom() {
+        stage.scrollTop = stage.scrollHeight;
+      }
+
+      function appendSystemNotice(text, isError = false) {
+        const div = document.createElement("div");
+        div.className = isError ? "notice notice--error" : "notice";
+        div.textContent = text;
+        stage.appendChild(div);
+        scrollToBottom();
+      }
+
+      function appendSasStartNotice(sasCode) {
+        const card = document.createElement("div");
+        card.className = "notice notice--sas";
+
+        const top = document.createElement("div");
+        top.className = "notice-sas-top";
+
+        const title = document.createElement("span");
+        title.className = "notice-sas-title";
+        title.textContent = "End-to-end encrypted session established";
+
+        const badge = document.createElement("span");
+        badge.className = "notice-sas-value";
+        badge.textContent = sasCode;
+        activeSasNoticeValue = badge;
+
+        top.appendChild(title);
+        top.appendChild(badge);
+
+        const hint = document.createElement("p");
+        hint.className = "notice-sas-hint";
+        hint.textContent =
+          "Safety code derived from ECDH P-256. To verify no MITM interception is occurring, compare this code with your peer out-of-band (never inside this chat).";
+
+        card.appendChild(top);
+        card.appendChild(hint);
+        stage.appendChild(card);
+        scrollToBottom();
+      }
+
+      function appendChatMessage(who, text) {
+        const bubble = document.createElement("div");
+        bubble.className = who === "me" ? "msg msg--me" : "msg msg--them";
+
+        const meta = document.createElement("span");
+        meta.className = "msg-meta";
+        meta.textContent = who === "me" ? "You" : "Stranger";
+
+        const body = document.createElement("span");
+        body.textContent = text;
+
+        bubble.appendChild(meta);
+        bubble.appendChild(body);
+        stage.appendChild(bubble);
+        scrollToBottom();
+      }
+
+      function bytesToBase64(bytes) {
+        let binary = "";
+        for (let i = 0; i < bytes.length; i++) {
+          binary += String.fromCharCode(bytes[i]);
+        }
+        return btoa(binary);
+      }
+
+      function base64ToBytes(b64) {
+        const binary = atob(b64);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+          bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
+      }
+
+      function compareBytesLex(a, b) {
+        const len = Math.min(a.length, b.length);
+        for (let i = 0; i < len; i++) {
+          if (a[i] !== b[i]) {
+            return a[i] - b[i];
+          }
+        }
+        return a.length - b.length;
+      }
+
+      async function deriveSasCode(privateKey, myPublicKey, peerPublicKey) {
+        const [sharedBitsBuf, myRawBuf, peerRawBuf] = await Promise.all([
+          crypto.subtle.deriveBits({ name: "ECDH", public: peerPublicKey }, privateKey, 256),
+          crypto.subtle.exportKey("raw", myPublicKey),
+          crypto.subtle.exportKey("raw", peerPublicKey)
+        ]);
+
+        const sharedBytes = new Uint8Array(sharedBitsBuf);
+        const myRaw = new Uint8Array(myRawBuf);
+        const peerRaw = new Uint8Array(peerRawBuf);
+
+        const [minPub, maxPub] =
+          compareBytesLex(myRaw, peerRaw) <= 0 ? [myRaw, peerRaw] : [peerRaw, myRaw];
+
+        const combined = new Uint8Array(sharedBytes.length + minPub.length + maxPub.length);
+        combined.set(sharedBytes, 0);
+        combined.set(minPub, sharedBytes.length);
+        combined.set(maxPub, sharedBytes.length + minPub.length);
+
+        const digestBuf = await crypto.subtle.digest("SHA-256", combined);
+        const digest = new Uint8Array(digestBuf);
+
+        // Zero temporary secret material in typed arrays
+        sharedBytes.fill(0);
+        combined.fill(0);
+
+        let hex = "";
+        for (let i = 0; i < 8; i++) {
+          hex += digest[i].toString(16).padStart(2, "0").toUpperCase();
+        }
+        return `${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+      }
+
+      function ensureSocket() {
+        if (socket && socket.readyState === WebSocket.OPEN) {
+          return Promise.resolve(socket);
+        }
+        if (socketReadyPromise) {
+          return socketReadyPromise;
+        }
+
+        const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+        const ws = new WebSocket(`${proto}//${window.location.host}/ws`);
+        socket = ws;
+
+        socketReadyPromise = new Promise((resolve, reject) => {
+          const onOpen = () => {
+            cleanup();
+            resolve(ws);
+          };
+          const onFail = () => {
+            cleanup();
+            reject(new Error("WebSocket connection failed"));
+          };
+          const cleanup = () => {
+            ws.removeEventListener("open", onOpen);
+            ws.removeEventListener("error", onFail);
+            socketReadyPromise = null;
+          };
+          ws.addEventListener("open", onOpen);
+          ws.addEventListener("error", onFail);
+        });
+
+        ws.addEventListener("message", (event) => {
+          if (typeof event.data !== "string") return;
+          let payload;
+          try {
+            payload = JSON.parse(event.data);
+          } catch {
+            return;
+          }
+          if (!payload || typeof payload !== "object") return;
+          void handleServerPayload(ws, payload);
+        });
+
+        ws.addEventListener("close", () => {
+          if (socket === ws) {
+            socket = null;
+            socketReadyPromise = null;
+          }
+          const wasActive =
+            currentState === STATES.WAITING ||
+            currentState === STATES.HANDSHAKING ||
+            currentState === STATES.CONNECTED;
+          wipeKeysAndSas();
+          msgInput.value = "";
+          setConnectionState(STATES.DISCONNECTED);
+          if (wasActive) {
+            appendSystemNotice("Connection to relay closed");
+          }
+        });
+
+        return socketReadyPromise;
+      }
+
+      async function handleServerPayload(ws, payload) {
+        switch (payload.type) {
+          case "waiting": {
+            setConnectionState(STATES.WAITING);
+            break;
+          }
+
+          case "matched": {
+            if (!myKeyPair) return;
+            const token = sessionToken;
+            peerKeyAccepted = false;
+            setConnectionState(STATES.HANDSHAKING);
+            try {
+              const exported = await crypto.subtle.exportKey("jwk", myKeyPair.publicKey);
+              if (token !== sessionToken || ws.readyState !== WebSocket.OPEN) return;
+              const publicJwk = {
+                kty: exported.kty,
+                crv: exported.crv,
+                x: exported.x,
+                y: exported.y
+              };
+              ws.send(JSON.stringify({ type: "key", jwk: publicJwk }));
+            } catch {
+              wipeKeysAndSas();
+              setConnectionState(STATES.DISCONNECTED);
+              appendSystemNotice("Local key export failed", true);
+            }
+            break;
+          }
+
+          case "key": {
+            if (!myKeyPair || peerKeyAccepted) return;
+            const jwk = payload.jwk;
+            if (
+              !jwk ||
+              typeof jwk !== "object" ||
+              jwk.kty !== "EC" ||
+              jwk.crv !== "P-256" ||
+              typeof jwk.x !== "string" ||
+              typeof jwk.y !== "string"
+            ) {
+              appendSystemNotice("Received invalid public key from peer", true);
+              endSession(true);
+              return;
+            }
+
+            peerKeyAccepted = true;
+            const token = sessionToken;
+            const localPair = myKeyPair;
+
+            try {
+              const peerPubKey = await crypto.subtle.importKey(
+                "jwk",
+                { kty: "EC", crv: "P-256", x: jwk.x, y: jwk.y },
+                { name: "ECDH", namedCurve: "P-256" },
+                true,
+                []
+              );
+
+              const [aesKey, sasCode] = await Promise.all([
+                crypto.subtle.deriveKey(
+                  { name: "ECDH", public: peerPubKey },
+                  localPair.privateKey,
+                  { name: "AES-GCM", length: 256 },
+                  false,
+                  ["encrypt", "decrypt"]
+                ),
+                deriveSasCode(localPair.privateKey, localPair.publicKey, peerPubKey)
+              ]);
+
+              if (token !== sessionToken) return;
+
+              sharedAesKey = aesKey;
+              sasHeaderCode.textContent = sasCode;
+              sasBox.classList.add("is-active");
+
+              setConnectionState(STATES.CONNECTED);
+              appendSasStartNotice(sasCode);
+            } catch {
+              if (token !== sessionToken) return;
+              appendSystemNotice("Key agreement failed", true);
+              endSession(true);
+            }
+            break;
+          }
+
+          case "msg": {
+            if (!sharedAesKey || currentState !== STATES.CONNECTED) return;
+            if (typeof payload.iv !== "string" || typeof payload.ct !== "string") return;
+
+            try {
+              const iv = base64ToBytes(payload.iv);
+              const ct = base64ToBytes(payload.ct);
+              if (iv.length !== 12 || ct.length < 16) {
+                throw new Error("Invalid cipher framing");
+              }
+              const plainBuf = await crypto.subtle.decrypt(
+                { name: "AES-GCM", iv },
+                sharedAesKey,
+                ct
+              );
+              const text = decoder.decode(plainBuf);
+              appendChatMessage("them", text);
+            } catch {
+              appendSystemNotice("[Decryption failed]", true);
+            }
+            break;
+          }
+
+          case "ended": {
+            wipeKeysAndSas();
+            msgInput.value = "";
+            setConnectionState(STATES.PEER_ENDED);
+            appendSystemNotice("Stranger disconnected");
+            break;
+          }
+
+          default:
+            break;
+        }
+      }
+
+      async function startSearch() {
+        wipeKeysAndSas();
+        msgInput.value = "";
+        clearChatLog();
+        setConnectionState(STATES.WAITING);
+
+        const token = sessionToken;
+        try {
+          const [freshPair, ws] = await Promise.all([
+            crypto.subtle.generateKey(
+              { name: "ECDH", namedCurve: "P-256" },
+              false,
+              ["deriveKey", "deriveBits"]
+            ),
+            ensureSocket()
+          ]);
+
+          if (token !== sessionToken) return;
+          myKeyPair = freshPair;
+          appendSystemNotice("Searching for an available stranger...");
+          ws.send('{"type":"find"}');
+        } catch {
+          if (token !== sessionToken) return;
+          wipeKeysAndSas();
+          setConnectionState(STATES.DISCONNECTED);
+          appendSystemNotice("Could not connect to relay server", true);
+        }
+      }
+
+      function endSession(notifyServer = true) {
+        const wasActive =
+          currentState === STATES.WAITING ||
+          currentState === STATES.HANDSHAKING ||
+          currentState === STATES.CONNECTED;
+
+        wipeKeysAndSas();
+        msgInput.value = "";
+
+        if (notifyServer && socket && socket.readyState === WebSocket.OPEN) {
+          socket.send('{"type":"leave"}');
+        }
+
+        setConnectionState(STATES.DISCONNECTED);
+        if (wasActive) {
+          appendSystemNotice("Session ended — keys cleared from memory");
+        }
+      }
+
+      async function sendEncryptedMessage() {
+        if (!sharedAesKey || currentState !== STATES.CONNECTED) return;
+        if (!socket || socket.readyState !== WebSocket.OPEN) return;
+
+        const text = msgInput.value.trim();
+        if (!text) return;
+
+        msgInput.value = "";
+        msgInput.focus();
+
+        try {
+          const iv = crypto.getRandomValues(new Uint8Array(12));
+          const plainBytes = encoder.encode(text);
+          const ctBuf = await crypto.subtle.encrypt(
+            { name: "AES-GCM", iv },
+            sharedAesKey,
+            plainBytes
+          );
+
+          socket.send(
+            JSON.stringify({
+              type: "msg",
+              iv: bytesToBase64(iv),
+              ct: bytesToBase64(new Uint8Array(ctBuf))
+            })
+          );
+          appendChatMessage("me", text);
+        } catch {
+          appendSystemNotice("Encryption failed — message not sent", true);
+        }
+      }
+
+      // Event bindings (no inline handlers for strict hash CSP)
+      heroFindBtn.addEventListener("click", () => {
+        void startSearch();
+      });
+
+      findBtn.addEventListener("click", () => {
+        void startSearch();
+      });
+
+      endBtn.addEventListener("click", () => {
+        endSession(true);
+      });
+
+      chatForm.addEventListener("submit", (event) => {
+        event.preventDefault();
+        flashButtonPress(sendBtn);
+        void sendEncryptedMessage();
+      });
+
+      verifyInfoBtn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const willOpen = sasPopover.hidden;
+        sasPopover.hidden = !willOpen;
+        verifyInfoBtn.setAttribute("aria-expanded", String(willOpen));
+      });
+
+      document.addEventListener("click", (event) => {
+        if (!sasPopover.hidden && !sasPopover.contains(event.target) && event.target !== verifyInfoBtn) {
+          sasPopover.hidden = true;
+          verifyInfoBtn.setAttribute("aria-expanded", "false");
+        }
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key === "Escape") {
+          if (!sasPopover.hidden) {
+            sasPopover.hidden = true;
+            verifyInfoBtn.setAttribute("aria-expanded", "false");
+            return;
+          }
+          if (!endBtn.disabled && !event.repeat) {
+            event.preventDefault();
+            flashButtonPress(endBtn);
+            endSession(true);
+          }
+        }
+      });
+
+      window.addEventListener("pagehide", () => {
+        wipeKeysAndSas();
+        if (socket && socket.readyState === WebSocket.OPEN) {
+          socket.close(1000);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
